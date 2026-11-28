@@ -1,0 +1,46 @@
+name: Build Android APK
+
+on:
+  push:
+    branches: [ "main" ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'zulu'
+          java-version: '21'
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: 'stable'
+
+      - name: Generate Android project and build APK
+        run: |
+          flutter create /tmp/ambar_build --project-name ambar_app
+          rm -rf /tmp/ambar_build/lib
+          cp -r lib /tmp/ambar_build/lib
+          cp pubspec.yaml /tmp/ambar_build/pubspec.yaml
+          cd /tmp/ambar_build
+          python3 -c 'import os; p="android/app/src/main/AndroidManifest.xml"; s=open(p).read(); open(p,"w").write(s if "CAMERA" in s else s.replace("<application","<uses-permission android:name=\"android.permission.CAMERA\" />\n    <application",1))'
+          sed -i 's/minSdk = flutter.minSdkVersion/minSdk = 23/g' android/app/build.gradle.kts || true
+          sed -i 's/minSdkVersion flutter.minSdkVersion/minSdkVersion 23/g' android/app/build.gradle || true
+          [ -f android/build.gradle.kts ] && echo 'subprojects { tasks.configureEach { if (name.contains("lintVital")) { setEnabled(false) } } }' >> android/build.gradle.kts || true
+          [ -f android/build.gradle ] && echo 'subprojects { tasks.configureEach { if (name.contains("lintVital")) { setEnabled(false) } } }' >> android/build.gradle || true
+          flutter pub get
+          flutter build apk --release
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: ambar-app-apk
+          path: /tmp/ambar_build/build/app/outputs/flutter-apk/app-release.apk
